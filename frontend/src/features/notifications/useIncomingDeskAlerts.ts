@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
 import { notificationService, type NotificationDesk } from '@/services/notificationService'
 import type { AppNotification } from '@/types/models'
 
-/** Light poll — heavy ticket-list fetches every few seconds were freezing the desk. */
-const POLL_MS = 12_000
+const POLL_MS = LIVE_REFRESH.alertMs
 
 const ALERT_TYPES: Record<NotificationDesk, Set<string>> = {
   it: new Set(['ticket.new']),
@@ -40,14 +40,7 @@ export function useIncomingDeskAlerts(desk: NotificationDesk) {
     (incoming: AppNotification[]) => {
       if (incoming.length === 0) return
 
-      // Soft refresh — do not clear every staff query on each toast.
-      if (desk === 'it') {
-        void queryClient.invalidateQueries({ queryKey: ['staff', 'tickets'], exact: false })
-      } else if (desk === 'administration') {
-        void queryClient.invalidateQueries({ queryKey: ['administration', 'staff', 'requests'], exact: false })
-      } else {
-        void queryClient.invalidateQueries({ queryKey: ['hr', 'staff', 'requests'], exact: false })
-      }
+      // Only refresh the bell — list screens refresh on their own slower timer.
       void queryClient.invalidateQueries({ queryKey: ['notifications', 'feed', desk] })
 
       setQueue((current) => {

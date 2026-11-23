@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { ticketService, type TicketListParams } from '@/services/ticketService'
 
@@ -16,9 +17,9 @@ export function useTicketList(params: TicketListParams) {
     queryKey: ticketKeys.list(params),
     queryFn: () => ticketService.index(params),
     placeholderData: keepPreviousData,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -30,9 +31,9 @@ export function useTicket(id: string | undefined) {
     queryFn: () => ticketService.show(id as string),
     enabled: Boolean(id),
     retry: false,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.detailMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 

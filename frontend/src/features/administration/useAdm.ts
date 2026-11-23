@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
+
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { administrationService, type AdmRequestListParams } from '@/services/administrationService'
 
@@ -18,9 +20,9 @@ export function useAdmEmployeeDashboard() {
   return useQuery({
     queryKey: admKeys.dashboard,
     queryFn: administrationService.dashboard,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -39,9 +41,9 @@ export function useAdmRequestList(params: AdmRequestListParams) {
     queryKey: admKeys.list(params),
     queryFn: () => administrationService.index(params),
     placeholderData: keepPreviousData,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -53,9 +55,9 @@ export function useAdmRequest(id: string | undefined) {
     queryFn: () => administrationService.show(id as string),
     enabled: Boolean(id),
     retry: false,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.detailMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 

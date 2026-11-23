@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { notificationService, type NotificationDesk } from '@/services/notificationService'
 
@@ -13,7 +14,7 @@ export function useNotificationFeed(
   options: { refetchIntervalMs?: number; ignoreLivePause?: boolean; desk?: NotificationDesk } = {},
 ) {
   const paused = useLiveRefreshPaused()
-  const refetchIntervalMs = options.refetchIntervalMs ?? 30_000
+  const refetchIntervalMs = options.refetchIntervalMs ?? LIVE_REFRESH.notificationsMs
   const livePaused = options.ignoreLivePause ? false : paused
   const desk = options.desk
 
@@ -21,10 +22,10 @@ export function useNotificationFeed(
     queryKey: notificationKeys.feed(desk),
     queryFn: () => notificationService.feed(desk),
     enabled,
-    staleTime: 10_000,
+    staleTime: LIVE_REFRESH.notificationsMs,
     refetchInterval: livePaused ? false : refetchIntervalMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !livePaused,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: true,
   })
 }

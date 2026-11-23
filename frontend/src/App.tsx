@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router-dom'
 import type { ReactNode } from 'react'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
 import { AppearanceProvider } from '@/contexts/AppearanceProvider'
 import { AuthProvider } from '@/contexts/AuthProvider'
 import { ToastProvider } from '@/contexts/ToastProvider'
@@ -13,7 +14,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       // Prefer cached data longer so SQL Server round-trips do not freeze navigation.
-      staleTime: 45_000,
+      staleTime: LIVE_REFRESH.staleMs,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       retry: (failureCount, error) => {

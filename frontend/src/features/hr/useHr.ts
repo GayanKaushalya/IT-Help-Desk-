@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
+
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { hrService, type HrRequestListParams } from '@/services/hrService'
 
@@ -18,9 +20,9 @@ export function useHrEmployeeDashboard() {
   return useQuery({
     queryKey: hrKeys.dashboard,
     queryFn: hrService.dashboard,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -39,9 +41,9 @@ export function useHrRequestList(params: HrRequestListParams) {
     queryKey: hrKeys.list(params),
     queryFn: () => hrService.index(params),
     placeholderData: keepPreviousData,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -53,9 +55,9 @@ export function useHrRequest(id: string | undefined) {
     queryFn: () => hrService.show(id as string),
     enabled: Boolean(id),
     retry: false,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.detailMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 

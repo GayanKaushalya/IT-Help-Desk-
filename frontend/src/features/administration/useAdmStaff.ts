@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
+
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { administrationService, type AdmStaffRequestListParams } from '@/services/administrationService'
 
@@ -18,9 +20,9 @@ export function useAdmStaffDashboard() {
   return useQuery({
     queryKey: admStaffKeys.dashboard,
     queryFn: administrationService.staff.dashboard,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -28,7 +30,7 @@ export function useAdmStaffAgents() {
   return useQuery({
     queryKey: admStaffKeys.agents,
     queryFn: administrationService.staff.agents,
-    staleTime: 30_000,
+    staleTime: LIVE_REFRESH.staleMs,
   })
 }
 
@@ -40,9 +42,9 @@ export function useAdmStaffQueue(params: AdmStaffRequestListParams, enabled = tr
     queryFn: () => administrationService.staff.requests(params),
     placeholderData: keepPreviousData,
     enabled,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -54,9 +56,9 @@ export function useAdmStaffAssigned(params: AdmStaffRequestListParams, enabled =
     queryFn: () => administrationService.staff.assigned(params),
     placeholderData: keepPreviousData,
     enabled,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -68,9 +70,9 @@ export function useAdmStaffRequest(id: string | undefined) {
     queryFn: () => administrationService.staff.show(id as string),
     enabled: Boolean(id),
     retry: false,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.detailMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 

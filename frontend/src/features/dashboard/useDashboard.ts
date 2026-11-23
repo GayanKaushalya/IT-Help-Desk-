@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
+
 import { useTicket } from '@/features/tickets/useTickets'
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { dashboardService } from '@/services/dashboardService'
@@ -15,9 +17,9 @@ export function useDashboardOverview() {
   return useQuery({
     queryKey: dashboardKeys.overview,
     queryFn: dashboardService.overview,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 

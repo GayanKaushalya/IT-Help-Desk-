@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { LIVE_REFRESH } from '@/config/liveRefresh'
+
 import { useLiveRefreshPaused } from '@/hooks/useLiveRefreshGuard'
 import { hrService, type HrStaffRequestListParams } from '@/services/hrService'
 
@@ -18,9 +20,9 @@ export function useHrStaffDashboard() {
   return useQuery({
     queryKey: hrStaffKeys.dashboard,
     queryFn: hrService.staff.dashboard,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -28,7 +30,7 @@ export function useHrStaffAgents() {
   return useQuery({
     queryKey: hrStaffKeys.agents,
     queryFn: hrService.staff.agents,
-    staleTime: 30_000,
+    staleTime: LIVE_REFRESH.staleMs,
   })
 }
 
@@ -40,9 +42,9 @@ export function useHrStaffQueue(params: HrStaffRequestListParams, enabled = true
     queryFn: () => hrService.staff.requests(params),
     placeholderData: keepPreviousData,
     enabled,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -54,9 +56,9 @@ export function useHrStaffAssigned(params: HrStaffRequestListParams, enabled = t
     queryFn: () => hrService.staff.assigned(params),
     placeholderData: keepPreviousData,
     enabled,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.listMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -68,9 +70,9 @@ export function useHrStaffRequest(id: string | undefined) {
     queryFn: () => hrService.staff.show(id as string),
     enabled: Boolean(id),
     retry: false,
-    refetchInterval: paused ? false : 30_000,
+    refetchInterval: paused ? false : LIVE_REFRESH.detailMs,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !paused,
+    refetchOnWindowFocus: false,
   })
 }
 
