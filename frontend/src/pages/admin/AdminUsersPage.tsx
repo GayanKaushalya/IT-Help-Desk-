@@ -88,7 +88,11 @@ export function AdminUsersPage() {
     {
       id: 'role',
       header: 'Role',
-      cell: (user) => user.role?.name ?? '—',
+      cell: (user) => {
+        const primary = user.role?.name ?? '—'
+        const secondary = user.secondary_role?.name
+        return secondary ? `${primary} + ${secondary}` : primary
+      },
     },
     {
       id: 'status',
@@ -219,7 +223,10 @@ export function AdminUsersPage() {
                 {user.username} · {user.employee_id}
               </p>
               <p className="mt-2 text-xs text-surface-500">
-                {user.role?.name ?? '—'} · {user.branch?.name ?? '—'}
+                {user.secondary_role?.name
+                  ? `${user.role?.name ?? '—'} + ${user.secondary_role.name}`
+                  : (user.role?.name ?? '—')}{' '}
+                · {user.branch?.name ?? '—'}
               </p>
             </button>
           )}

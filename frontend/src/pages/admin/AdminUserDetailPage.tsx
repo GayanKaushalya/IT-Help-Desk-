@@ -194,7 +194,8 @@ export function AdminUserDetailPage() {
                 <DescriptionItem label="Username" mono>
                   {user.username}
                 </DescriptionItem>
-                <DescriptionItem label="Role">{user.role?.name}</DescriptionItem>
+                <DescriptionItem label="Primary role">{user.role?.name ?? '—'}</DescriptionItem>
+                <DescriptionItem label="Secondary role">{user.secondary_role?.name ?? 'None'}</DescriptionItem>
                 <DescriptionItem label="Status">
                   <AccountStatusBadge status={user.account_status} isActive={user.is_active} isApproved={user.is_approved} />
                 </DescriptionItem>

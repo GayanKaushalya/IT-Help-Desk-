@@ -25,15 +25,19 @@ class AdminUserService
      */
     public function create(User $actor, array $data): array
     {
+        $this->assertActorMayManageRoles($actor);
+
         $role = Role::query()->findOrFail((int) $data['role_id']);
         $this->assertAssignableRole($actor, $role);
+
+        $secondaryRole = $this->resolveSecondaryRole($actor, $data, (int) $role->id);
 
         $plain = isset($data['password']) && is_string($data['password']) && $data['password'] !== ''
             ? $data['password']
             : $this->generateTemporaryPassword();
         $generated = ! isset($data['password']) || $data['password'] === '';
 
-        $user = DB::transaction(function () use ($actor, $data, $role, $plain): User {
+        $user = DB::transaction(function () use ($actor, $data, $role, $secondaryRole, $plain): User {
             $user = new User;
             $user->forceFill([
                 'full_name' => $data['full_name'],
@@ -44,6 +48,7 @@ class AdminUserService
                 'phone' => $data['phone'] ?? null,
                 'job_title' => $data['job_title'] ?? null,
                 'role_id' => $role->id,
+                'secondary_role_id' => $secondaryRole?->id,
                 'branch_id' => $data['branch_id'],
                 'department_id' => $data['department_id'] ?? null,
                 'password' => $plain,
@@ -59,13 +64,14 @@ class AdminUserService
                 newValues: [
                     'username' => $user->username,
                     'role_id' => $user->role_id,
+                    'secondary_role_id' => $user->secondary_role_id,
                     'branch_id' => $user->branch_id,
                     'is_active' => $user->is_active,
                 ],
                 description: $actor->username.' created account '.$user->username,
             );
 
-            return $user->fresh(['role', 'branch', 'department']) ?? $user;
+            return $user->fresh(['role', 'secondaryRole', 'branch', 'department']) ?? $user;
         });
 
         return [
@@ -100,17 +106,34 @@ class AdminUserService
             unset($data['password']);
         }
 
+        $roleFieldsPresent = array_key_exists('role_id', $data) || array_key_exists('secondary_role_id', $data);
+
+        if ($roleFieldsPresent) {
+            $this->assertActorMayManageRoles($actor);
+
+            if ($this->isSelf($actor, $user)) {
+                throw ValidationException::withMessages([
+                    'role_id' => ['You cannot change your own roles.'],
+                ]);
+            }
+        }
+
         if (isset($data['role_id'])) {
             $role = Role::query()->findOrFail((int) $data['role_id']);
             $this->assertAssignableRole($actor, $role, $user);
-
-            if ($this->isSelf($actor, $user) && (int) $role->id !== (int) $user->role_id) {
-                throw ValidationException::withMessages([
-                    'role_id' => ['You cannot change your own role.'],
-                ]);
-            }
-
             $data['role_id'] = $role->id;
+        }
+
+        if (array_key_exists('secondary_role_id', $data)) {
+            $primaryId = (int) ($data['role_id'] ?? $user->role_id);
+            $secondary = $this->resolveSecondaryRole($actor, $data, $primaryId);
+            $data['secondary_role_id'] = $secondary?->id;
+        } elseif (isset($data['role_id'])) {
+            // Changing primary alone must not leave the same role on both slots.
+            $newPrimaryId = (int) $data['role_id'];
+            if ((int) ($user->secondary_role_id ?? 0) === $newPrimaryId) {
+                $data['secondary_role_id'] = null;
+            }
         }
 
         if ($this->isSelf($actor, $user) && array_key_exists('is_active', $data)
@@ -160,7 +183,7 @@ class AdminUserService
         }
 
         return [
-            'user' => $user->fresh(['role', 'branch', 'department']) ?? $user,
+            'user' => $user->fresh(['role', 'secondaryRole', 'branch', 'department']) ?? $user,
             'temporary_password' => $issuedPassword,
         ];
     }
@@ -182,7 +205,7 @@ class AdminUserService
             description: $actor->username.' activated '.$user->username,
         );
 
-        return $user->fresh(['role', 'branch', 'department']) ?? $user;
+        return $user->fresh(['role', 'secondaryRole', 'branch', 'department']) ?? $user;
     }
 
     public function deactivate(User $actor, User $user): User
@@ -220,7 +243,7 @@ class AdminUserService
             description: $actor->username.' deactivated '.$user->username,
         );
 
-        return $user->fresh(['role', 'branch', 'department']) ?? $user;
+        return $user->fresh(['role', 'secondaryRole', 'branch', 'department']) ?? $user;
     }
 
     /**
@@ -253,7 +276,7 @@ class AdminUserService
         );
 
         return [
-            'user' => $user->fresh(['role', 'branch', 'department']) ?? $user,
+            'user' => $user->fresh(['role', 'secondaryRole', 'branch', 'department']) ?? $user,
             'temporary_password' => $plain,
         ];
     }
@@ -265,6 +288,37 @@ class AdminUserService
                 'user' => ['Only a Super Admin can change a Super Admin account.'],
             ]);
         }
+    }
+
+    private function assertActorMayManageRoles(User $actor): void
+    {
+        if (! $actor->hasRole(RoleSlug::Administrator, RoleSlug::SuperAdmin)) {
+            throw ValidationException::withMessages([
+                'role_id' => ['Only administrators can change user roles.'],
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function resolveSecondaryRole(User $actor, array $data, int $primaryRoleId): ?Role
+    {
+        if (! array_key_exists('secondary_role_id', $data) || $data['secondary_role_id'] === null || $data['secondary_role_id'] === '') {
+            return null;
+        }
+
+        $secondary = Role::query()->findOrFail((int) $data['secondary_role_id']);
+
+        if ((int) $secondary->id === $primaryRoleId) {
+            throw ValidationException::withMessages([
+                'secondary_role_id' => ['The secondary role must be different from the primary role.'],
+            ]);
+        }
+
+        $this->assertAssignableRole($actor, $secondary);
+
+        return $secondary;
     }
 
     private function assertAssignableRole(User $actor, Role $role, ?User $target = null): void

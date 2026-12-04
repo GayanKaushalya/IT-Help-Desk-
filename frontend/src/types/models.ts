@@ -6,6 +6,18 @@
 /** Semantic colour names shared by the backend seed data and the UI palette. */
 export type ColorToken = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
+/** Shared IT / HR / Administration SLA countdown snapshot from TicketLifecycleService. */
+export interface TicketSlaSnapshot {
+  status: string
+  due_at?: string | null
+  remaining_seconds?: number | null
+  warning_hours?: number
+  confirmation_due_at?: string | null
+  confirmation_remaining_seconds?: number | null
+  resolution_working_days?: number
+  confirmation_hours?: number
+}
+
 export interface Branch {
   id: number
   code: string
@@ -50,6 +62,8 @@ export type RoleSlug =
   | 'fleet-officer'
   | 'security-officer'
   | 'cctv-approver'
+  | 'ethics-officer'
+  | 'ethics-investigator'
 
 export type AccountStatus = 'active' | 'inactive' | 'pending'
 
@@ -95,6 +109,7 @@ export interface AppNotification {
     ticket_id?: number
     hr_request_id?: number
     adm_request_id?: number
+    ethics_report_id?: number
     module?: string
     reference?: string
   } | null
@@ -126,8 +141,11 @@ export interface User {
   created_at: string | null
   updated_at?: string | null
   role?: Role
+  secondary_role?: Role | null
   branch?: Branch
   department?: Department
+  /** Separate Whistleblower & Ethics permissions; only present on the signed-in session user. */
+  ethics_permissions?: string[]
   ticket_statistics?: UserTicketStatistics
   recent_tickets?: Ticket[]
   audit_logs?: AuditLogEntry[]
@@ -330,6 +348,10 @@ export interface Ticket {
   awaiting_verification?: boolean
   verification?: TicketVerification | null
   verification_code?: string
+  due_at?: string | null
+  verification_due_at?: string | null
+  closure_type?: string | null
+  sla?: TicketSlaSnapshot
   created_at: string | null
   updated_at: string | null
   category?: TicketCategory
@@ -383,6 +405,8 @@ export interface StaffDashboardCharts {
 export interface StaffDashboardOverview {
   statistics: StaffDashboardStatistics
   charts: StaffDashboardCharts
+  /** False while System Downtime SMS is temporarily disabled for testing. */
+  system_downtime_sms_enabled?: boolean
   recent_tickets: Ticket[]
 }
 
@@ -599,6 +623,8 @@ export interface HrRequest {
   closed_at?: string | null
   /** Employee must confirm before this time or the request closes automatically. Detail payloads only. */
   verification_due_at?: string | null
+  closure_type?: string | null
+  sla?: TicketSlaSnapshot
   verification?: {
     status?: string | null
     completed_at?: string | null
@@ -877,6 +903,8 @@ export interface AdmRequest {
   closed_at?: string | null
   /** Employee must confirm before this time or the request closes automatically. Detail payloads only. */
   verification_due_at?: string | null
+  closure_type?: string | null
+  sla?: TicketSlaSnapshot
   verification?: {
     status?: string | null
     completed_at?: string | null

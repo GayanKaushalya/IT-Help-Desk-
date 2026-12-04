@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Api\V1\Auth\LoginRequest;
 use App\Http\Requests\Api\V1\Auth\RegisterRequest;
-use App\Http\Resources\V1\UserResource;
+use App\Http\Resources\V1\AuthUserResource;
 use App\Models\User;
 use App\Services\AuthService;
 use App\Services\RegistrationService;
@@ -34,12 +35,30 @@ class AuthController extends Controller
 
         return ApiResponse::success(
             data: [
-                'user' => new UserResource($session['user']),
+                'user' => new AuthUserResource($session['user']),
                 'token' => $session['token'],
                 'token_type' => 'Bearer',
                 'expires_at' => $session['expires_at'],
             ],
             message: 'Signed in successfully.',
+        );
+    }
+
+    /**
+     * Reset a password using username + employee ID (no email link).
+     */
+    public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
+    {
+        $payload = $request->payload();
+
+        $this->auth->resetPasswordWithEmployeeId(
+            $payload['username'],
+            $payload['employee_id'],
+            $payload['password'],
+        );
+
+        return ApiResponse::success(
+            message: 'Your password has been updated. You can sign in with the new password.',
         );
     }
 
@@ -52,7 +71,7 @@ class AuthController extends Controller
 
         return ApiResponse::created(
             data: [
-                'user' => new UserResource($session['user']),
+                'user' => new AuthUserResource($session['user']),
                 'token' => $session['token'],
                 'token_type' => 'Bearer',
                 'expires_at' => $session['expires_at'],
@@ -67,9 +86,9 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();
-        $user->load('role.permissions', 'branch', 'department');
+        $user->load('role.permissions', 'secondaryRole.permissions', 'branch', 'department');
 
-        return ApiResponse::success(new UserResource($user));
+        return ApiResponse::success(new AuthUserResource($user));
     }
 
     /**

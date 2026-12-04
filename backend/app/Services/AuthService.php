@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Exceptions\AccountInactiveException;
 use App\Exceptions\InvalidCredentialsException;
+use App\Exceptions\PasswordResetFailedException;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -39,7 +40,7 @@ class AuthService
     public function login(string $username, string $password, bool $remember, Request $request): array
     {
         $user = User::query()
-            ->with('role.permissions', 'branch', 'department')
+            ->with('role.permissions', 'secondaryRole.permissions', 'branch', 'department')
             ->where('username', $username)
             ->first();
 
@@ -92,13 +93,54 @@ class AuthService
 
         $this->recordSuccessfulLogin($user, $request);
 
-        $user->loadMissing('role.permissions', 'branch', 'department');
+        $user->loadMissing('role.permissions', 'secondaryRole.permissions', 'branch', 'department');
 
         return [
             'user' => $user,
             'token' => $token->plainTextToken,
             'expires_at' => $expiresAt->toIso8601String(),
         ];
+    }
+
+    /**
+     * Self-service password reset without email: username + employee ID must match.
+     *
+     * @throws PasswordResetFailedException|AccountInactiveException
+     */
+    public function resetPasswordWithEmployeeId(string $username, string $employeeId, string $password): User
+    {
+        $user = User::query()->where('username', $username)->first();
+
+        $employeeMatches = $user
+            && filled($user->employee_id)
+            && strcasecmp(trim((string) $user->employee_id), trim($employeeId)) === 0;
+
+        if (! $user || ! $employeeMatches) {
+            $this->audit->log(
+                event: 'auth.password_reset_failed',
+                description: 'Failed password reset attempt for username: '.$username,
+            );
+
+            throw new PasswordResetFailedException;
+        }
+
+        $this->assertCanSignIn($user);
+
+        $user->forceFill([
+            'password' => $password,
+            'password_changed_at' => now(),
+        ])->save();
+
+        // Force every existing session to sign in again with the new password.
+        $user->tokens()->delete();
+
+        $this->audit->log(
+            event: 'auth.password_reset',
+            subject: $user,
+            description: $user->username.' reset their password via self-service',
+        );
+
+        return $user->fresh() ?? $user;
     }
 
     /**

@@ -37,6 +37,7 @@ class AdminUserResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
             'role' => new RoleResource($this->whenLoaded('role')),
+            'secondary_role' => new RoleResource($this->whenLoaded('secondaryRole')),
             'branch' => new BranchResource($this->whenLoaded('branch')),
             'department' => new DepartmentResource($this->whenLoaded('department')),
         ];

@@ -35,6 +35,7 @@ class UserFactory extends Factory
             'job_title' => null,
             'password' => self::PASSWORD,
             'role_id' => fn () => $this->roleId(RoleSlug::Employee),
+            'secondary_role_id' => null,
             'branch_id' => fn () => $this->branchId(),
             'department_id' => null,
             'is_active' => true,

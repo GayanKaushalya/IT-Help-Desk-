@@ -28,7 +28,11 @@ class AdminDirectoryController extends Controller
 
         return ApiResponse::success([
             'roles' => RoleResource::collection(
-                Role::query()->where('is_active', true)->orderBy('level')->orderBy('name')->get()
+                Role::query()
+                    ->where('is_active', true)
+                    ->orderBy('level')
+                    ->orderBy('name')
+                    ->get()
             ),
             'branches' => BranchResource::collection(Branch::query()->ordered()->get()),
             'departments' => DepartmentResource::collection(Department::query()->active()->ordered()->get()),

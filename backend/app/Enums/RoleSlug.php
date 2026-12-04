@@ -27,6 +27,8 @@ enum RoleSlug: string
     case FleetOfficer = 'fleet-officer';
     case SecurityOfficer = 'security-officer';
     case CctvApprover = 'cctv-approver';
+    case EthicsOfficer = 'ethics-officer';
+    case EthicsInvestigator = 'ethics-investigator';
 
     public function label(): string
     {
@@ -46,6 +48,8 @@ enum RoleSlug: string
             self::FleetOfficer => 'Fleet Officer',
             self::SecurityOfficer => 'Security Officer',
             self::CctvApprover => 'CCTV Approver',
+            self::EthicsOfficer => 'Ethics Officer',
+            self::EthicsInvestigator => 'Ethics Investigator',
         };
     }
 
@@ -65,6 +69,8 @@ enum RoleSlug: string
             self::FleetOfficer => 40,
             self::SecurityOfficer => 40,
             self::CctvApprover => 40,
+            self::EthicsInvestigator => 20,
+            self::EthicsOfficer => 20,
             self::AdministrationManager => 70,
             self::Supervisor => 50,
             self::HrManager => 70,
@@ -148,4 +154,20 @@ enum RoleSlug: string
             self::SecurityOfficer->value,
             self::CctvApprover->value,
         ];
-    }}
+    }
+
+    /**
+     * Roles dedicated to the separate Whistleblower & Ethics module. They are
+     * never granted to IT/HR/Administration staff by the seeders, and the IT
+     * admin user screens cannot assign them.
+     *
+     * @return array<int, string>
+     */
+    public static function ethicsSlugs(): array
+    {
+        return [
+            self::EthicsOfficer->value,
+            self::EthicsInvestigator->value,
+        ];
+    }
+}

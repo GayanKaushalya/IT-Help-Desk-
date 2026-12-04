@@ -38,7 +38,7 @@ class AdminUserQueryService
             ?? (int) config('helpdesk.pagination.default_per_page');
         $perPage = max(1, min($perPage, (int) config('helpdesk.pagination.max_per_page')));
 
-        $query = User::query()->with(['role', 'branch', 'department']);
+        $query = User::query()->with(['role', 'secondaryRole', 'branch', 'department']);
 
         $this->applyFilters($query, $filters);
 
@@ -50,7 +50,7 @@ class AdminUserQueryService
 
     public function findForAdmin(int|string $identifier): User
     {
-        $query = User::query()->with(['role', 'branch', 'department']);
+        $query = User::query()->with(['role', 'secondaryRole', 'branch', 'department']);
 
         if (is_numeric($identifier)) {
             $query->where('id', (int) $identifier);
@@ -129,7 +129,11 @@ class AdminUserQueryService
         }
 
         if (! empty($filters['role_id'])) {
-            $query->where('role_id', (int) $filters['role_id']);
+            $roleId = (int) $filters['role_id'];
+            $query->where(function (Builder $inner) use ($roleId): void {
+                $inner->where('role_id', $roleId)
+                    ->orWhere('secondary_role_id', $roleId);
+            });
         }
 
         $status = $filters['account_status'] ?? null;

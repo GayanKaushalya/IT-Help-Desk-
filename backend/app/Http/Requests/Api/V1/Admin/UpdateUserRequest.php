@@ -35,6 +35,7 @@ class UpdateUserRequest extends ApiFormRequest
             'phone' => ['nullable', 'string', 'max:30'],
             'job_title' => ['nullable', 'string', 'max:100'],
             'role_id' => ['sometimes', 'required', 'integer', 'exists:roles,id'],
+            'secondary_role_id' => ['sometimes', 'nullable', 'integer', 'exists:roles,id', 'different:role_id'],
             'branch_id' => ['sometimes', 'required', 'integer', 'exists:branches,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'password' => ['nullable', 'string', Password::defaults()],
@@ -79,7 +80,7 @@ class UpdateUserRequest extends ApiFormRequest
             }
         }
 
-        foreach (['role_id', 'branch_id', 'department_id'] as $field) {
+        foreach (['role_id', 'secondary_role_id', 'branch_id', 'department_id'] as $field) {
             if (array_key_exists($field, $validated)) {
                 $payload[$field] = $validated[$field] !== null ? (int) $validated[$field] : null;
             }

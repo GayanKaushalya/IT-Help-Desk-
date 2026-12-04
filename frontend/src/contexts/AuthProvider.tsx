@@ -79,17 +79,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, queryClient])
 
   const hasRole = useCallback(
-    (...roles: RoleSlug[]) => (user?.role ? roles.includes(user.role.slug) : false),
+    (...roles: RoleSlug[]) => {
+      if (!user) return false
+      const held = [user.role?.slug, user.secondary_role?.slug].filter(Boolean) as RoleSlug[]
+      return held.some((slug) => roles.includes(slug))
+    },
     [user],
   )
 
   const hasPermission = useCallback(
     (permission: string) => {
-      if (!user?.role) return false
-      if (user.role.slug === 'super-admin') return true
+      if (!user) return false
+      if (user.role?.slug === 'super-admin' || user.secondary_role?.slug === 'super-admin') {
+        return true
+      }
 
-      return user.role.permissions?.includes(permission) ?? false
+      const primary = user.role?.permissions?.includes(permission) ?? false
+      const secondary = user.secondary_role?.permissions?.includes(permission) ?? false
+      return primary || secondary
     },
+    [user],
+  )
+
+  const hasEthicsPermission = useCallback(
+    (permission: string) => user?.ethics_permissions?.includes(permission) ?? false,
     [user],
   )
 
@@ -154,8 +167,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearSession,
       hasRole,
       hasPermission,
+      hasEthicsPermission,
     }),
-    [user, isLoading, login, register, logout, refreshUser, clearSession, hasRole, hasPermission],
+    [
+      user,
+      isLoading,
+      login,
+      register,
+      logout,
+      refreshUser,
+      clearSession,
+      hasRole,
+      hasPermission,
+      hasEthicsPermission,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

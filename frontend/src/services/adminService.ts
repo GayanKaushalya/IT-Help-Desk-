@@ -45,6 +45,7 @@ export interface AdminUserPayload {
   phone?: string | null
   job_title?: string | null
   role_id: number
+  secondary_role_id?: number | null
   branch_id: number
   department_id?: number | null
   password?: string

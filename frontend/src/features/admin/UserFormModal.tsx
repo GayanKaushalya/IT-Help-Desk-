@@ -15,6 +15,7 @@ import {
 } from '@/features/admin/useAdminDirectory'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
+import type { AdminUserPayload } from '@/services/adminService'
 import { ApiError } from '@/types/api'
 import type { User } from '@/types/models'
 
@@ -27,6 +28,7 @@ interface UserFormState {
   phone: string
   job_title: string
   role_id: string
+  secondary_role_id: string
   branch_id: string
   department_id: string
   password: string
@@ -42,6 +44,7 @@ const EMPTY: UserFormState = {
   phone: '',
   job_title: '',
   role_id: '',
+  secondary_role_id: '',
   branch_id: '',
   department_id: '',
   password: '',
@@ -58,6 +61,7 @@ function fromUser(user: User): UserFormState {
     phone: user.phone ?? '',
     job_title: user.job_title ?? '',
     role_id: user.role ? String(user.role.id) : '',
+    secondary_role_id: user.secondary_role ? String(user.secondary_role.id) : '',
     branch_id: user.branch ? String(user.branch.id) : '',
     department_id: user.department ? String(user.department.id) : '',
     password: '',
@@ -77,7 +81,7 @@ export function UserFormModal({
   onIssuedPassword?: (username: string, password: string) => void
 }) {
   const toast = useToast()
-  const { user: actor, hasPermission } = useAuth()
+  const { user: actor, hasPermission, hasRole } = useAuth()
   const { data: lookups } = useAdminLookups()
   const createUser = useCreateAdminUser()
   const updateUser = useUpdateAdminUser(user ? String(user.id) : '0')
@@ -88,13 +92,15 @@ export function UserFormModal({
 
   const editing = Boolean(user)
   const isSelf = Boolean(user && actor && user.id === actor.id)
+  const canManageRoles = hasRole('administrator', 'super-admin') && !isSelf
   const canSetPassword = hasPermission('users.reset_password') && !isSelf
   const assignableRoles = (lookups?.roles ?? []).filter((role) => {
-    if (actor?.role?.slug === 'super-admin') return true
+    if (actor?.role?.slug === 'super-admin' || actor?.secondary_role?.slug === 'super-admin') return true
     if (role.slug === 'super-admin') return false
     // Administrators may assign Administrator; higher roles stay hidden.
     return (actor?.role?.level ?? 0) >= role.level
   })
+  const secondaryRoleOptions = assignableRoles.filter((role) => String(role.id) !== values.role_id)
 
   useEffect(() => {
     if (!isOpen) return
@@ -104,7 +110,13 @@ export function UserFormModal({
   }, [isOpen, user])
 
   function update<K extends keyof UserFormState>(field: K, value: UserFormState[K]) {
-    setValues((current) => ({ ...current, [field]: value }))
+    setValues((current) => {
+      const next = { ...current, [field]: value }
+      if (field === 'role_id' && value && next.secondary_role_id === value) {
+        next.secondary_role_id = ''
+      }
+      return next
+    })
   }
 
   async function handleGeneratePassword(): Promise<void> {
@@ -133,8 +145,18 @@ export function UserFormModal({
     setError(null)
     setFieldErrors({})
 
-    if (!values.full_name.trim() || !values.username.trim() || !values.role_id || !values.branch_id) {
+    if (!values.full_name.trim() || !values.username.trim() || !values.branch_id) {
+      setError('Name, username and branch are required.')
+      return
+    }
+
+    if ((!editing || canManageRoles) && !values.role_id) {
       setError('Name, username, role and branch are required.')
+      return
+    }
+
+    if (!editing && !canManageRoles) {
+      setError('Only administrators can assign roles when creating users.')
       return
     }
 
@@ -154,7 +176,7 @@ export function UserFormModal({
       }
     }
 
-    const payload = {
+    const base = {
       full_name: values.full_name.trim(),
       username: values.username.trim(),
       employee_id: values.employee_id.trim(),
@@ -162,7 +184,6 @@ export function UserFormModal({
       email: values.email.trim() || null,
       phone: values.phone.trim() || null,
       job_title: values.job_title.trim() || null,
-      role_id: Number(values.role_id),
       branch_id: Number(values.branch_id),
       department_id: values.department_id ? Number(values.department_id) : null,
       ...(password ? { password } : {}),
@@ -170,8 +191,17 @@ export function UserFormModal({
 
     try {
       if (editing && user) {
+        const payload: Partial<AdminUserPayload> = {
+          ...base,
+          ...((canManageRoles
+            ? {
+                role_id: Number(values.role_id),
+                secondary_role_id: values.secondary_role_id ? Number(values.secondary_role_id) : null,
+              }
+            : {}) as Partial<AdminUserPayload>),
+        }
         const updated = await updateUser.mutateAsync(payload)
-        toast.success('User updated', `${payload.full_name} has been saved.`)
+        toast.success('User updated', `${base.full_name} has been saved.`)
         if (updated.temporary_password) {
           onIssuedPassword?.(updated.username, updated.temporary_password)
         }
@@ -179,7 +209,12 @@ export function UserFormModal({
         return
       }
 
-      const created = await createUser.mutateAsync(payload)
+      const createPayload: AdminUserPayload = {
+        ...base,
+        role_id: Number(values.role_id),
+        secondary_role_id: values.secondary_role_id ? Number(values.secondary_role_id) : null,
+      }
+      const created = await createUser.mutateAsync(createPayload)
       toast.success('User created', `${created.full_name} can now sign in.`)
       if (created.temporary_password) {
         onIssuedPassword?.(created.username, created.temporary_password)
@@ -264,18 +299,71 @@ export function UserFormModal({
             <Input id={id} hasError={hasError} value={values.job_title} onChange={(event) => update('job_title', event.target.value)} />
           )}
         </FormField>
-        <FormField label="Role" required error={fieldErrors.role_id}>
-          {({ id, hasError }) => (
-            <Select id={id} hasError={hasError} value={values.role_id} onChange={(event) => update('role_id', event.target.value)}>
-              <option value="">Select role</option>
-              {assignableRoles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </FormField>
+
+        {canManageRoles ? (
+          <>
+            <FormField label="Primary role" required error={fieldErrors.role_id}>
+              {({ id, hasError }) => (
+                <Select id={id} hasError={hasError} value={values.role_id} onChange={(event) => update('role_id', event.target.value)}>
+                  <option value="">Select role</option>
+                  {assignableRoles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+            <FormField
+              label="Secondary role"
+              error={fieldErrors.secondary_role_id}
+              hint="Optional second desk (e.g. Ethics). Must differ from the primary role."
+            >
+              {({ id, hasError }) => (
+                <Select
+                  id={id}
+                  hasError={hasError}
+                  value={values.secondary_role_id}
+                  onChange={(event) => update('secondary_role_id', event.target.value)}
+                >
+                  <option value="">None</option>
+                  {secondaryRoleOptions.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+          </>
+        ) : (
+          <>
+            <FormField label="Primary role">
+              {() => (
+                <Input
+                  value={user?.role?.name ?? '—'}
+                  disabled
+                  readOnly
+                />
+              )}
+            </FormField>
+            <FormField label="Secondary role">
+              {() => (
+                <Input
+                  value={user?.secondary_role?.name ?? 'None'}
+                  disabled
+                  readOnly
+                />
+              )}
+            </FormField>
+            <p className="sm:col-span-2 text-xs text-surface-500">
+              {isSelf
+                ? 'You cannot change your own roles.'
+                : 'Only administrators can change user roles.'}
+            </p>
+          </>
+        )}
+
         <FormField label="Branch" required error={fieldErrors.branch_id}>
           {({ id, hasError }) => (
             <Select id={id} hasError={hasError} value={values.branch_id} onChange={(event) => update('branch_id', event.target.value)}>
@@ -288,7 +376,7 @@ export function UserFormModal({
             </Select>
           )}
         </FormField>
-        <FormField label="Department" error={fieldErrors.department_id} className="sm:col-span-2">
+        <FormField label="Department" error={fieldErrors.department_id}>
           {({ id, hasError }) => (
             <Select id={id} hasError={hasError} value={values.department_id} onChange={(event) => update('department_id', event.target.value)}>
               <option value="">No department</option>

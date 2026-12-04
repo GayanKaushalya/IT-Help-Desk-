@@ -28,7 +28,7 @@ class ProfileService
         ])->save();
 
         $user = $user->fresh() ?? $user;
-        $user->load('role.permissions', 'branch', 'department');
+        $user->load('role.permissions', 'secondaryRole.permissions', 'branch', 'department');
 
         $this->audit->log(
             event: 'user.profile_updated',
@@ -63,6 +63,6 @@ class ProfileService
 
         $user = $user->fresh() ?? $user;
 
-        return $user->load('role.permissions', 'branch', 'department');
+        return $user->load('role.permissions', 'secondaryRole.permissions', 'branch', 'department');
     }
 }

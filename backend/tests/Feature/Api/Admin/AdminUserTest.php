@@ -263,6 +263,67 @@ class AdminUserTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_an_administrator_can_assign_a_secondary_role(): void
+    {
+        Sanctum::actingAs($this->administrator);
+
+        $primary = Role::query()->where('slug', RoleSlug::ConfidentialComplaintHandler->value)->firstOrFail();
+        $secondary = Role::query()->where('slug', RoleSlug::EthicsOfficer->value)->firstOrFail();
+
+        $response = $this->postJson('/api/v1/admin/users', $this->validUserPayload([
+            'username' => 'dual.role',
+            'employee_id' => 'EMP-9901',
+            'epf_number' => 'EPF-9901',
+            'role_id' => $primary->id,
+            'secondary_role_id' => $secondary->id,
+        ]))->assertCreated();
+
+        $response
+            ->assertJsonPath('data.role.slug', 'confidential-complaint-handler')
+            ->assertJsonPath('data.secondary_role.slug', 'ethics-officer');
+
+        $created = User::query()->where('username', 'dual.role')->firstOrFail();
+        $this->assertTrue($created->hasRole(RoleSlug::ConfidentialComplaintHandler));
+        $this->assertTrue($created->hasRole(RoleSlug::EthicsOfficer));
+    }
+
+    public function test_secondary_role_must_differ_from_primary_role(): void
+    {
+        Sanctum::actingAs($this->administrator);
+
+        $roleId = Role::query()->where('slug', RoleSlug::Employee->value)->value('id');
+
+        $this->postJson('/api/v1/admin/users', $this->validUserPayload([
+            'username' => 'same.role',
+            'employee_id' => 'EMP-9902',
+            'epf_number' => 'EPF-9902',
+            'role_id' => $roleId,
+            'secondary_role_id' => $roleId,
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['secondary_role_id']);
+    }
+
+    public function test_technician_cannot_change_user_roles(): void
+    {
+        Sanctum::actingAs($this->technician);
+
+        $roleId = Role::query()->where('slug', RoleSlug::Supervisor->value)->value('id');
+
+        $this->patchJson('/api/v1/admin/users/'.$this->employee->id, [
+            'role_id' => $roleId,
+        ])->assertForbidden();
+    }
+
+    public function test_administrator_cannot_change_own_roles(): void
+    {
+        Sanctum::actingAs($this->administrator);
+
+        $roleId = Role::query()->where('slug', RoleSlug::Employee->value)->value('id');
+
+        $this->patchJson('/api/v1/admin/users/'.$this->administrator->id, [
+            'role_id' => $roleId,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['role_id']);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\EthicsPermission;
 use App\Enums\RoleSlug;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +25,11 @@ class User extends Authenticatable
     /** Memoised per instance; strict mode forbids undeclared dynamic reads. */
     private ?bool $hrComplaintAccess = null;
 
+    /** Memoised designation row for the separate ethics module. */
+    private ?EthicsAccessPermission $ethicsAccessRecord = null;
+
+    private bool $ethicsAccessLoaded = false;
+
     protected $fillable = [
         'full_name',
         'username',
@@ -33,6 +39,7 @@ class User extends Authenticatable
         'phone',
         'password',
         'role_id',
+        'secondary_role_id',
         'branch_id',
         'department_id',
         'job_title',
@@ -71,6 +78,11 @@ class User extends Authenticatable
     public function role(): BelongsTo
     {
         return $this->belongsTo(Role::class);
+    }
+
+    public function secondaryRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'secondary_role_id');
     }
 
     public function branch(): BelongsTo
@@ -140,7 +152,13 @@ class User extends Authenticatable
             $roles
         );
 
-        return in_array($this->resolveRole()?->slug, $slugs, true);
+        foreach ($this->resolveRoles() as $held) {
+            if (in_array($held->slug, $slugs, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function isSuperAdmin(): bool
@@ -150,17 +168,17 @@ class User extends Authenticatable
 
     public function isStaff(): bool
     {
-        return in_array($this->resolveRole()?->slug, RoleSlug::staffSlugs(), true);
+        return $this->hasAnyRoleSlug(RoleSlug::staffSlugs());
     }
 
     public function isHrStaff(): bool
     {
-        return in_array($this->resolveRole()?->slug, RoleSlug::hrStaffSlugs(), true);
+        return $this->hasAnyRoleSlug(RoleSlug::hrStaffSlugs());
     }
 
     public function isAdministrationStaff(): bool
     {
-        return in_array($this->resolveRole()?->slug, RoleSlug::administrationStaffSlugs(), true);
+        return $this->hasAnyRoleSlug(RoleSlug::administrationStaffSlugs());
     }
 
     /**
@@ -173,7 +191,7 @@ class User extends Authenticatable
             return false;
         }
 
-        if (! in_array($this->resolveRole()?->slug, RoleSlug::administrationDeskSlugs(), true)) {
+        if (! $this->hasAnyRoleSlug(RoleSlug::administrationDeskSlugs())) {
             return false;
         }
 
@@ -203,10 +221,15 @@ class User extends Authenticatable
 
         $query
             ->active()
-            ->whereHas(
-                'role',
-                fn (Builder $role) => $role->whereIn('slug', RoleSlug::administrationDeskSlugs()),
-            );
+            ->where(function (Builder $inner): void {
+                $inner->whereHas(
+                    'role',
+                    fn (Builder $role) => $role->whereIn('slug', RoleSlug::administrationDeskSlugs()),
+                )->orWhereHas(
+                    'secondaryRole',
+                    fn (Builder $role) => $role->whereIn('slug', RoleSlug::administrationDeskSlugs()),
+                );
+            });
 
         if (is_array($keywords) && $keywords !== []) {
             $query->where(function (Builder $inner) use ($keywords): void {
@@ -261,15 +284,14 @@ class User extends Authenticatable
     {
         $keywords = config('hr.assignable_name_keywords', []);
 
+        $hrSlugs = [RoleSlug::HrOfficer->value, RoleSlug::HrManager->value];
+
         $query
             ->active()
-            ->whereHas(
-                'role',
-                fn (Builder $role) => $role->whereIn('slug', [
-                    RoleSlug::HrOfficer->value,
-                    RoleSlug::HrManager->value,
-                ]),
-            );
+            ->where(function (Builder $inner) use ($hrSlugs): void {
+                $inner->whereHas('role', fn (Builder $role) => $role->whereIn('slug', $hrSlugs))
+                    ->orWhereHas('secondaryRole', fn (Builder $role) => $role->whereIn('slug', $hrSlugs));
+            });
 
         if (is_array($keywords) && $keywords !== []) {
             $query->where(function (Builder $inner) use ($keywords): void {
@@ -303,6 +325,19 @@ class User extends Authenticatable
         return $this->hasHrComplaintAccess();
     }
 
+    /**
+     * Counselling meeting requests are opt-in. IT administrators do not
+     * automatically receive this access via the general HR manager pack.
+     */
+    public function canViewCounsellingMeetings(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return $this->hasPermission('hr.meetings.view_counselling');
+    }
+
     public function hasHrComplaintAccess(): bool
     {
         return $this->hrComplaintAccess ??= HrComplaintAccess::query()
@@ -320,21 +355,96 @@ class User extends Authenticatable
             return true;
         }
 
-        $role = $this->resolveRole();
+        foreach ($this->resolveRoles() as $role) {
+            $role->loadMissing('permissions');
 
-        if (! $role) {
-            return false;
+            if ($role->permissions->contains('slug', $slug)) {
+                return true;
+            }
         }
 
-        $role->loadMissing('permissions');
-
-        return $role->permissions->contains('slug', $slug);
+        return false;
     }
 
     /**
-     * Authorization runs on every request, including from middleware where the
-     * relation may not have been eager loaded. loadMissing() fetches it without
-     * tripping the strict-mode lazy loading guard.
+     * Permissions of the separate Whistleblower & Ethics module.
+     *
+     * Deliberately NOT routed through hasPermission(): IT/HR/Administration
+     * roles and the super-admin shortcut never grant ethics case access.
+     *   - ethics.report.submit is implicit for every active account.
+     *   - ethics.settings.manage is implicit for super admins only, so that
+     *     the first officers can always be designated (no case access).
+     *   - Everything else comes from a dedicated ethics role or from an
+     *     explicit, active designation in ethics_access_permissions.
+     */
+    public function hasEthicsPermission(EthicsPermission|string $permission): bool
+    {
+        $slug = $permission instanceof EthicsPermission ? $permission->value : $permission;
+
+        if (! $this->canAccessSystem()) {
+            return false;
+        }
+
+        if ($slug === EthicsPermission::Submit->value) {
+            return true;
+        }
+
+        if ($slug === EthicsPermission::SettingsManage->value && $this->isSuperAdmin()) {
+            return true;
+        }
+
+        foreach ($this->resolveRoles() as $role) {
+            if (! in_array($role->slug, RoleSlug::ethicsSlugs(), true)) {
+                continue;
+            }
+
+            $role->loadMissing('permissions');
+
+            if ($role->permissions->contains('slug', $slug)) {
+                return true;
+            }
+        }
+
+        return $this->ethicsAccessRecord()?->grants($slug) ?? false;
+    }
+
+    /** True when the user holds any ethics permission beyond submitting. */
+    public function hasEthicsStaffAccess(): bool
+    {
+        foreach (EthicsPermission::designatable() as $slug) {
+            if ($this->hasEthicsPermission($slug)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function ethicsPermissionSlugs(): array
+    {
+        return array_values(array_filter(
+            EthicsPermission::all(),
+            fn (string $slug): bool => $this->hasEthicsPermission($slug),
+        ));
+    }
+
+    private function ethicsAccessRecord(): ?EthicsAccessPermission
+    {
+        if (! $this->ethicsAccessLoaded) {
+            $this->ethicsAccessRecord = EthicsAccessPermission::query()
+                ->where('user_id', $this->getKey())
+                ->first();
+            $this->ethicsAccessLoaded = true;
+        }
+
+        return $this->ethicsAccessRecord;
+    }
+
+    /**
+     * Primary role. Prefer resolveRoles() when checking membership or permissions.
      */
     private function resolveRole(): ?Role
     {
@@ -344,21 +454,71 @@ class User extends Authenticatable
     }
 
     /**
-     * All permission slugs granted to this user, for the session payload.
+     * Primary + optional secondary role (deduped).
+     *
+     * @return list<Role>
+     */
+    public function resolveRoles(): array
+    {
+        // Strict mode: factory/create instances may omit nullable FKs until refreshed.
+        if ($this->exists && ! array_key_exists('secondary_role_id', $this->getAttributes())) {
+            $this->forceFill([
+                'secondary_role_id' => static::query()->whereKey($this->getKey())->value('secondary_role_id'),
+            ])->syncOriginalAttribute('secondary_role_id');
+        }
+
+        $this->loadMissing(['role', 'secondaryRole']);
+
+        $roles = [];
+        $seen = [];
+
+        foreach ([$this->getRelation('role'), $this->getRelation('secondaryRole')] as $role) {
+            if (! $role instanceof Role) {
+                continue;
+            }
+
+            if (isset($seen[$role->id])) {
+                continue;
+            }
+
+            $seen[$role->id] = true;
+            $roles[] = $role;
+        }
+
+        return $roles;
+    }
+
+    /**
+     * @param  list<string>  $slugs
+     */
+    private function hasAnyRoleSlug(array $slugs): bool
+    {
+        foreach ($this->resolveRoles() as $role) {
+            if (in_array($role->slug, $slugs, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * All permission slugs granted by every held role, for the session payload.
      *
      * @return array<int, string>
      */
     public function permissionSlugs(): array
     {
-        $role = $this->resolveRole();
+        $slugs = [];
 
-        if (! $role) {
-            return [];
+        foreach ($this->resolveRoles() as $role) {
+            $role->loadMissing('permissions');
+            foreach ($role->permissions->pluck('slug') as $slug) {
+                $slugs[$slug] = true;
+            }
         }
 
-        $role->loadMissing('permissions');
-
-        return $role->permissions->pluck('slug')->all();
+        return array_keys($slugs);
     }
 
     /**
@@ -380,16 +540,30 @@ class User extends Authenticatable
 
     public function scopeStaff(Builder $query): Builder
     {
-        return $query->whereHas('role', fn (Builder $role) => $role->whereIn('slug', RoleSlug::staffSlugs()));
+        return $query->where(function (Builder $inner): void {
+            $inner->whereHas('role', fn (Builder $role) => $role->whereIn('slug', RoleSlug::staffSlugs()))
+                ->orWhereHas('secondaryRole', fn (Builder $role) => $role->whereIn('slug', RoleSlug::staffSlugs()));
+        });
     }
 
     public function scopeHrStaff(Builder $query): Builder
     {
-        return $query->whereHas('role', fn (Builder $role) => $role->whereIn('slug', RoleSlug::hrStaffSlugs()));
+        return $query->where(function (Builder $inner): void {
+            $inner->whereHas('role', fn (Builder $role) => $role->whereIn('slug', RoleSlug::hrStaffSlugs()))
+                ->orWhereHas('secondaryRole', fn (Builder $role) => $role->whereIn('slug', RoleSlug::hrStaffSlugs()));
+        });
     }
 
     public function scopeAdministrationStaff(Builder $query): Builder
     {
-        return $query->whereHas('role', fn (Builder $role) => $role->whereIn('slug', RoleSlug::administrationStaffSlugs()));
+        return $query->where(function (Builder $inner): void {
+            $inner->whereHas(
+                'role',
+                fn (Builder $role) => $role->whereIn('slug', RoleSlug::administrationStaffSlugs()),
+            )->orWhereHas(
+                'secondaryRole',
+                fn (Builder $role) => $role->whereIn('slug', RoleSlug::administrationStaffSlugs()),
+            );
+        });
     }
 }
