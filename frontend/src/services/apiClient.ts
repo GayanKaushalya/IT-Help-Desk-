@@ -53,7 +53,12 @@ const http: AxiosInstance = axios.create({
 http.interceptors.request.use((config) => {
   const token = tokenStorage.get()
 
-  if (token) {
+  // Anonymous ethics endpoints must never carry the caller's credentials,
+  // even when the reporter happens to be signed in in another tab.
+  if (config.url?.startsWith('/ethics/public')) {
+    config.withCredentials = false
+    delete config.headers.Authorization
+  } else if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
 
@@ -87,6 +92,18 @@ function normaliseError(error: AxiosError<ApiErrorBody>): ApiError {
   }
 
   const { status, data } = error.response
+  const contentType = String(error.response.headers?.['content-type'] ?? '')
+  const looksLikeHtml = contentType.includes('text/html') || typeof data === 'string'
+
+  // Vite/IIS proxy failures often return HTML without a JSON message.
+  if (!data?.message && (looksLikeHtml || status >= 502)) {
+    return new ApiError(
+      'The API server is not responding. Start the Help Desk backend (port 8000) and try again.',
+      status,
+      data?.code ?? 'HTTP_ERROR',
+      toFieldErrors(data?.errors),
+    )
+  }
 
   return new ApiError(
     data?.message ?? 'Something went wrong. Please try again.',
