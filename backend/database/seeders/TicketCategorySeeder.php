@@ -32,12 +32,20 @@ class TicketCategorySeeder extends Seeder
                 'sort_order' => 2,
             ],
             [
+                'slug' => 'system',
+                'name' => 'System',
+                'description' => 'Line-of-business systems such as CRM, Indra Home, FINAC & IMS, and Suntec.',
+                'default_priority' => 'high',
+                'requires_item_details' => false,
+                'sort_order' => 3,
+            ],
+            [
                 'slug' => 'network',
                 'name' => 'Network',
                 'description' => 'Internet, LAN, Wi-Fi and VPN access issues.',
                 'default_priority' => 'high',
                 'requires_item_details' => false,
-                'sort_order' => 3,
+                'sort_order' => 4,
             ],
             [
                 'slug' => 'email',
@@ -45,7 +53,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'Mailboxes, distribution lists and collaboration tools.',
                 'default_priority' => 'medium',
                 'requires_item_details' => false,
-                'sort_order' => 4,
+                'sort_order' => 5,
             ],
             [
                 'slug' => 'printer',
@@ -53,7 +61,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'Printers, scanners and related consumables.',
                 'default_priority' => 'medium',
                 'requires_item_details' => true,
-                'sort_order' => 5,
+                'sort_order' => 6,
             ],
             [
                 'slug' => 'access-request',
@@ -61,7 +69,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'New accounts, permissions and password resets.',
                 'default_priority' => 'high',
                 'requires_item_details' => false,
-                'sort_order' => 6,
+                'sort_order' => 7,
             ],
             [
                 'slug' => 'system-issue',
@@ -69,7 +77,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'Application errors, outages and unexpected system behaviour.',
                 'default_priority' => 'high',
                 'requires_item_details' => false,
-                'sort_order' => 7,
+                'sort_order' => 8,
             ],
             [
                 'slug' => 'vehicle-system',
@@ -77,7 +85,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'Vehicle systems and related operational applications.',
                 'default_priority' => 'high',
                 'requires_item_details' => false,
-                'sort_order' => 8,
+                'sort_order' => 9,
             ],
             [
                 'slug' => 'business-systems',
@@ -85,7 +93,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'ERP, CRM and other internal line-of-business systems.',
                 'default_priority' => 'high',
                 'requires_item_details' => false,
-                'sort_order' => 9,
+                'sort_order' => 10,
             ],
             [
                 'slug' => 'security',
@@ -93,7 +101,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'Suspicious activity, malware and data protection concerns.',
                 'default_priority' => 'critical',
                 'requires_item_details' => false,
-                'sort_order' => 10,
+                'sort_order' => 11,
             ],
             [
                 'slug' => 'other',
@@ -101,7 +109,7 @@ class TicketCategorySeeder extends Seeder
                 'description' => 'Anything that does not fit the categories above.',
                 'default_priority' => 'low',
                 'requires_item_details' => false,
-                'sort_order' => 11,
+                'sort_order' => 12,
             ],
         ];
 
@@ -112,6 +120,57 @@ class TicketCategorySeeder extends Seeder
             TicketCategory::updateOrCreate(
                 ['slug' => $category['slug']],
                 [...$category, 'default_priority_id' => $priorities[$defaultPriority] ?? null],
+            );
+        }
+
+        $system = TicketCategory::query()->where('slug', 'system')->first();
+        if ($system === null) {
+            return;
+        }
+
+        $systems = [
+            [
+                'slug' => 'system-crm',
+                'name' => 'CRM',
+                'description' => 'Customer relationship management system issues and requests.',
+                'default_priority' => 'high',
+                'sort_order' => 1,
+            ],
+            [
+                'slug' => 'system-indra-home',
+                'name' => 'Indra Home System',
+                'description' => 'Indra Home System issues and requests.',
+                'default_priority' => 'high',
+                'sort_order' => 2,
+            ],
+            [
+                'slug' => 'system-finac-ims',
+                'name' => 'FINAC & IMS Systems',
+                'description' => 'FINAC and IMS system issues and requests.',
+                'default_priority' => 'high',
+                'sort_order' => 3,
+            ],
+            [
+                'slug' => 'system-suntec',
+                'name' => 'Suntec System',
+                'description' => 'Suntec System issues and requests.',
+                'default_priority' => 'high',
+                'sort_order' => 4,
+            ],
+        ];
+
+        foreach ($systems as $child) {
+            $defaultPriority = $child['default_priority'];
+            unset($child['default_priority']);
+
+            TicketCategory::updateOrCreate(
+                ['slug' => $child['slug']],
+                [
+                    ...$child,
+                    'parent_id' => $system->id,
+                    'requires_item_details' => false,
+                    'default_priority_id' => $priorities[$defaultPriority] ?? null,
+                ],
             );
         }
     }

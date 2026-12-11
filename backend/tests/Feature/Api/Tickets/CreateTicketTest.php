@@ -219,7 +219,7 @@ class CreateTicketTest extends TestCase
         $this->postJson(self::ENDPOINT, [])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_FAILED')
-            ->assertJsonValidationErrors(['subject', 'category_id', 'priority_id', 'branch_id', 'contact_phone']);
+            ->assertJsonValidationErrors(['subject', 'category_id', 'priority_id', 'contact_phone']);
     }
 
     public function test_an_inactive_or_unknown_priority_is_rejected(): void
@@ -295,6 +295,42 @@ class CreateTicketTest extends TestCase
             ->assertJsonValidationErrors(['attachments.0']);
     }
 
+    public function test_lookups_include_voice_and_video_attachment_types(): void
+    {
+        Sanctum::actingAs($this->employee);
+
+        $response = $this->getJson('/api/v1/lookups')->assertOk();
+        $extensions = $response->json('data.attachments.allowed_extensions');
+
+        $this->assertContains('mp3', $extensions);
+        $this->assertContains('wav', $extensions);
+        $this->assertContains('mp4', $extensions);
+        $this->assertContains('webm', $extensions);
+        $this->assertSame(15360, $response->json('data.attachments.max_kilobytes'));
+    }
+
+    public function test_voice_and_video_clips_can_be_stored_on_an_existing_ticket(): void
+    {
+        Storage::fake('local');
+        Sanctum::actingAs($this->employee);
+
+        $created = $this->post(self::ENDPOINT, $this->validPayload(), ['Accept' => 'application/json'])
+            ->assertCreated();
+
+        $ticketId = $created->json('data.id');
+
+        $this->post('/api/v1/tickets/'.$ticketId.'/attachments', [
+            'attachments' => [
+                UploadedFile::fake()->create('issue-voice.mp3', 2_048, 'audio/mpeg'),
+                UploadedFile::fake()->create('issue-clip.mp4', 8_192, 'video/mp4'),
+            ],
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $this->assertDatabaseCount('ticket_attachments', 2);
+        $this->assertDatabaseHas('ticket_attachments', ['original_name' => 'issue-voice.mp3']);
+        $this->assertDatabaseHas('ticket_attachments', ['original_name' => 'issue-clip.mp4']);
+    }
+
     public function test_only_the_ticket_owner_can_download_an_attachment(): void
     {
         Storage::fake('local');
@@ -365,12 +401,43 @@ class CreateTicketTest extends TestCase
 
         $this->assertTrue($categoryNames->contains('Hardware'));
         $this->assertTrue($categoryNames->contains('Printer'));
+        $this->assertTrue($categoryNames->contains('System'));
+        $this->assertTrue($categoryNames->contains('CRM'));
+        $this->assertTrue($categoryNames->contains('Indra Home System'));
+        $this->assertTrue($categoryNames->contains('FINAC & IMS Systems'));
+        $this->assertTrue($categoryNames->contains('Suntec System'));
         $this->assertTrue($priorityNames->contains('Low'));
         $this->assertTrue($priorityNames->contains('Critical'));
         $this->assertNotEmpty($response->json('data.attachments.allowed_extensions'));
     }
 
-    public function test_an_employee_can_create_a_ticket_for_another_branch(): void
+    public function test_system_parent_category_cannot_be_submitted_without_a_child_system(): void
+    {
+        $system = TicketCategory::query()->where('slug', 'system')->firstOrFail();
+
+        Sanctum::actingAs($this->employee);
+
+        $this->postJson(self::ENDPOINT, $this->validPayload([
+            'category_id' => $system->id,
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['category_id']);
+    }
+
+    public function test_a_ticket_can_be_created_for_a_system_child_category(): void
+    {
+        $crm = TicketCategory::query()->where('slug', 'system-crm')->firstOrFail();
+
+        Sanctum::actingAs($this->employee);
+
+        $this->postJson(self::ENDPOINT, $this->validPayload([
+            'subject' => 'CRM login failing for sales team',
+            'category_id' => $crm->id,
+        ]))
+            ->assertCreated()
+            ->assertJsonPath('data.category.slug', 'system-crm')
+            ->assertJsonPath('data.category.name', 'CRM');
+    }
+
+    public function test_ticket_branch_always_comes_from_the_signed_in_account(): void
     {
         $otherBranch = \App\Models\Branch::factory()->create(['is_active' => true]);
 
@@ -381,12 +448,12 @@ class CreateTicketTest extends TestCase
             'branch_id' => $otherBranch->id,
         ]))
             ->assertCreated()
-            ->assertJsonPath('data.branch.id', $otherBranch->id);
+            ->assertJsonPath('data.branch.id', $this->employee->branch_id);
 
         $this->assertDatabaseHas('tickets', [
             'subject' => 'Printer jam at another site',
             'requester_id' => $this->employee->id,
-            'branch_id' => $otherBranch->id,
+            'branch_id' => $this->employee->branch_id,
         ]);
     }
 

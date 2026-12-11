@@ -12,13 +12,12 @@ export const PHONE_PATTERN = /^[0-9+\-\s()]+$/
 export interface CreateTicketFormValues {
   subject: string
   category_id: string
+  /** Child system under a parent category such as System. Submitted as category_id when set. */
+  system_id: string
   priority_id: string
   description: string
   preferred_contact_method: string
   contact_phone: string
-  branch_id: string
-  contact_location: string
-  additional_details: string
   issue_type: string
   item_type: string
   item_other: string
@@ -27,13 +26,11 @@ export interface CreateTicketFormValues {
 export const EMPTY_TICKET_FORM: CreateTicketFormValues = {
   subject: '',
   category_id: '',
+  system_id: '',
   priority_id: '',
   description: '',
   preferred_contact_method: '',
   contact_phone: '',
-  branch_id: '',
-  contact_location: '',
-  additional_details: '',
   issue_type: '',
   item_type: '',
   item_other: '',
@@ -42,6 +39,7 @@ export const EMPTY_TICKET_FORM: CreateTicketFormValues = {
 export function validateCreateTicket(
   values: CreateTicketFormValues,
   category?: TicketCategory | null,
+  systemOptions: TicketCategory[] = [],
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const subject = values.subject.trim()
@@ -59,12 +57,12 @@ export function validateCreateTicket(
     errors.category_id = 'Select a category.'
   }
 
-  if (!values.priority_id) {
-    errors.priority_id = 'Select a priority.'
+  if (systemOptions.length > 0 && !values.system_id) {
+    errors.system_id = 'Select a system.'
   }
 
-  if (!values.branch_id) {
-    errors.branch_id = 'Select a branch.'
+  if (!values.priority_id) {
+    errors.priority_id = 'Select a priority.'
   }
 
   if (description.length > DESCRIPTION_MAX) {
@@ -76,14 +74,6 @@ export function validateCreateTicket(
     errors.contact_phone = 'Enter a phone number so IT can contact you.'
   } else if (phone.length < 7 || phone.length > PHONE_MAX || !PHONE_PATTERN.test(phone)) {
     errors.contact_phone = 'Enter a valid phone number.'
-  }
-
-  if (values.contact_location.trim().length > LOCATION_MAX) {
-    errors.contact_location = `Location cannot exceed ${LOCATION_MAX} characters.`
-  }
-
-  if (values.additional_details.trim().length > DETAILS_MAX) {
-    errors.additional_details = `Additional details cannot exceed ${DETAILS_MAX} characters.`
   }
 
   if (category?.requires_item_details) {

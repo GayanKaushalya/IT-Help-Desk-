@@ -16,7 +16,6 @@ import { Textarea } from '@/components/ui/Textarea'
 import { useLookups } from '@/features/system/useSystemStatus'
 import {
   DESCRIPTION_MAX,
-  DETAILS_MAX,
   EMPTY_TICKET_FORM,
   ITEM_OTHER_MAX,
   SUBJECT_MAX,
@@ -38,10 +37,7 @@ import { clearFormDraft, readFormDraft, writeFormDraft } from '@/utils/formDraft
 const CREATE_DRAFT_KEY = 'helpdesk.create-ticket.draft'
 
 function hasDraftContent(values: CreateTicketFormValues): boolean {
-  return Object.entries(values).some(([key, value]) => {
-    if (key === 'branch_id') return false
-    return typeof value === 'string' && value.trim().length > 0
-  })
+  return Object.values(values).some((value) => typeof value === 'string' && value.trim().length > 0)
 }
 
 export function CreateTicketPage() {
@@ -57,13 +53,13 @@ export function CreateTicketPage() {
       return {
         ...EMPTY_TICKET_FORM,
         ...draft,
-        branch_id: draft.branch_id || (user?.branch?.id ? String(user.branch.id) : ''),
+        contact_phone: draft.contact_phone || user?.phone || '',
       }
     }
 
     return {
       ...EMPTY_TICKET_FORM,
-      branch_id: user?.branch?.id ? String(user.branch.id) : '',
+      contact_phone: user?.phone || '',
     }
   })
   const [files, setFiles] = useState<SelectedFile[]>([])
@@ -88,25 +84,76 @@ export function CreateTicketPage() {
     }
   }, [values, created])
 
-  const selectedCategory = useMemo(
-    () => lookups?.categories.find((category) => String(category.id) === values.category_id),
+  const topLevelCategories = useMemo(
+    () => (lookups?.categories ?? []).filter((category) => category.parent_id == null),
+    [lookups?.categories],
+  )
+
+  const selectedParentCategory = useMemo(
+    () => topLevelCategories.find((category) => String(category.id) === values.category_id),
+    [topLevelCategories, values.category_id],
+  )
+
+  const systemOptions = useMemo(
+    () =>
+      (lookups?.categories ?? []).filter(
+        (category) => category.parent_id != null && String(category.parent_id) === values.category_id,
+      ),
     [lookups?.categories, values.category_id],
   )
+
+  const selectedCategory = useMemo(() => {
+    if (systemOptions.length > 0) {
+      return systemOptions.find((category) => String(category.id) === values.system_id) ?? null
+    }
+
+    return selectedParentCategory ?? null
+  }, [selectedParentCategory, systemOptions, values.system_id])
+
+  // Restore drafts that stored a leaf system id in category_id before the System dropdown existed.
+  useEffect(() => {
+    if (!lookups?.categories.length || !values.category_id) return
+
+    const selected = lookups.categories.find((category) => String(category.id) === values.category_id)
+    if (!selected?.parent_id) return
+
+    setValues((current) => {
+      if (String(current.category_id) !== String(selected.id)) return current
+
+      return {
+        ...current,
+        category_id: String(selected.parent_id),
+        system_id: String(selected.id),
+      }
+    })
+  }, [lookups?.categories, values.category_id])
 
   function update<K extends keyof CreateTicketFormValues>(field: K, value: CreateTicketFormValues[K]) {
     setValues((current) => {
       const next = { ...current, [field]: value }
 
       if (field === 'category_id') {
+        next.system_id = ''
         const category = lookups?.categories.find((item) => String(item.id) === value)
         if (category?.default_priority_id && !current.priority_id) {
           next.priority_id = String(category.default_priority_id)
         }
 
-        if (!category?.requires_item_details) {
+        const childRequiresItem = (lookups?.categories ?? []).some(
+          (item) => item.parent_id != null && String(item.parent_id) === value && item.requires_item_details,
+        )
+
+        if (!category?.requires_item_details && !childRequiresItem) {
           next.issue_type = ''
           next.item_type = ''
           next.item_other = ''
+        }
+      }
+
+      if (field === 'system_id') {
+        const system = lookups?.categories.find((item) => String(item.id) === value)
+        if (system?.default_priority_id && !current.priority_id) {
+          next.priority_id = String(system.default_priority_id)
         }
       }
 
@@ -131,17 +178,23 @@ export function CreateTicketPage() {
   async function handleSubmit(_event: FormEvent<HTMLFormElement>): Promise<void> {
     setFormError(null)
 
-    const clientErrors = validateCreateTicket(values, selectedCategory)
+    const clientErrors = validateCreateTicket(values, selectedCategory, systemOptions)
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors)
       return
     }
 
+    if (!user?.branch?.id) {
+      setFormError('Your account has no branch assigned. Contact IT or HR before raising a ticket.')
+      return
+    }
+
+    const submitCategoryId = systemOptions.length > 0 ? values.system_id : values.category_id
+
     const body = new FormData()
     body.append('subject', values.subject.trim())
-    body.append('category_id', values.category_id)
+    body.append('category_id', submitCategoryId)
     body.append('priority_id', values.priority_id)
-    body.append('branch_id', values.branch_id)
     body.append('contact_phone', values.contact_phone.trim())
     if (values.description.trim()) {
       body.append('description', values.description.trim())
@@ -149,12 +202,6 @@ export function CreateTicketPage() {
 
     if (values.preferred_contact_method) {
       body.append('preferred_contact_method', values.preferred_contact_method)
-    }
-    if (values.contact_location.trim()) {
-      body.append('contact_location', values.contact_location.trim())
-    }
-    if (values.additional_details.trim()) {
-      body.append('additional_details', values.additional_details.trim())
     }
 
     if (selectedCategory?.requires_item_details) {
@@ -196,7 +243,7 @@ export function CreateTicketPage() {
     setCreated(null)
     setValues({
       ...EMPTY_TICKET_FORM,
-      branch_id: user?.branch?.id ? String(user.branch.id) : '',
+      contact_phone: user?.phone || '',
     })
     setFiles([])
     setFieldErrors({})
@@ -324,7 +371,7 @@ export function CreateTicketPage() {
                 label="Category"
                 required
                 error={fieldErrors.category_id}
-                hint={selectedCategory?.description ?? undefined}
+                hint={selectedParentCategory?.description ?? undefined}
               >
                 {({ id, hasError }) => (
                   <Select
@@ -335,7 +382,7 @@ export function CreateTicketPage() {
                     disabled={isSubmitting}
                   >
                     <option value="">Select a category</option>
-                    {lookups.categories.map((category) => (
+                    {topLevelCategories.map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.name}
                       </option>
@@ -368,6 +415,32 @@ export function CreateTicketPage() {
                 )}
               </FormField>
             </div>
+
+            {systemOptions.length > 0 && (
+              <FormField
+                label="System"
+                required
+                error={fieldErrors.system_id}
+                hint={selectedCategory?.description ?? 'Choose which business system this request is about.'}
+              >
+                {({ id, hasError }) => (
+                  <Select
+                    id={id}
+                    hasError={hasError}
+                    value={values.system_id}
+                    onChange={(event) => update('system_id', event.target.value)}
+                    disabled={isSubmitting}
+                  >
+                    <option value="">Select a system</option>
+                    {systemOptions.map((system) => (
+                      <option key={system.id} value={system.id}>
+                        {system.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </FormField>
+            )}
 
             {selectedCategory?.requires_item_details && (
               <div className="space-y-5 rounded-xl border border-surface-200 bg-surface-50/80 p-4 sm:p-5">
@@ -465,7 +538,7 @@ export function CreateTicketPage() {
                 label="Phone number"
                 required
                 error={fieldErrors.contact_phone}
-                hint="IT will use this number to contact you about the ticket."
+                hint="Required. IT will use this number to contact you about the ticket."
               >
                 {({ id, hasError }) => (
                   <Input
@@ -502,69 +575,16 @@ export function CreateTicketPage() {
               </FormField>
             </div>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <FormField
-                label="Branch"
-                required
-                error={fieldErrors.branch_id}
-                hint="Where the issue is occurring."
-              >
-                {({ id, hasError }) => (
-                  <Select
-                    id={id}
-                    hasError={hasError}
-                    value={values.branch_id}
-                    onChange={(event) => update('branch_id', event.target.value)}
-                    disabled={isSubmitting}
-                  >
-                    <option value="">Select a branch</option>
-                    {lookups.branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                        {branch.city ? ` · ${branch.city}` : ''}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </FormField>
-
-              <FormField
-                label="Location / desk"
-                error={fieldErrors.contact_location}
-                hint="Building, floor or desk number if relevant."
-              >
-                {({ id, hasError }) => (
-                  <Input
-                    id={id}
-                    hasError={hasError}
-                    maxLength={150}
-                    value={values.contact_location}
-                    onChange={(event) => update('contact_location', event.target.value)}
-                    placeholder="e.g. Head Office, Desk A-12"
-                    disabled={isSubmitting}
-                  />
-                )}
-              </FormField>
-            </div>
-
-            <FormField
-              label="Additional details"
-              error={fieldErrors.additional_details}
-              hint={`${values.additional_details.length} / ${DETAILS_MAX} characters`}
-            >
-              {({ id, hasError }) => (
-                <Textarea
-                  id={id}
-                  hasError={hasError}
-                  rows={4}
-                  maxLength={DETAILS_MAX}
-                  value={values.additional_details}
-                  onChange={(event) => update('additional_details', event.target.value)}
-                  placeholder="Asset tags, error messages or anything else that may help."
-                  disabled={isSubmitting}
-                />
-              )}
-            </FormField>
+            {user?.branch?.name && (
+              <p className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-700">
+                Branch for this ticket:{' '}
+                <span className="font-medium text-surface-900">{user.branch.name}</span>
+                {user.branch.city ? ` · ${user.branch.city}` : ''}
+                <span className="mt-0.5 block text-xs text-surface-500">
+                  Taken from your account. IT staff will see this when the ticket arrives.
+                </span>
+              </p>
+            )}
 
               <div className="space-y-1.5">
               <p className="text-sm font-medium text-surface-700">

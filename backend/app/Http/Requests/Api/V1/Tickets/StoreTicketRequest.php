@@ -49,11 +49,7 @@ class StoreTicketRequest extends ApiFormRequest
             'description' => ['nullable', 'string', 'max:4000'],
             'preferred_contact_method' => ['nullable', 'string', Rule::in($contactMethods)],
             'contact_phone' => ['required', 'string', 'min:7', 'max:30', 'regex:/^[0-9+\-\s()]+$/'],
-            'branch_id' => [
-                'required',
-                'integer',
-                Rule::exists('branches', 'id')->where(fn ($query) => $query->where('is_active', true)),
-            ],
+            // Branch is taken from the signed-in account, not the request body.
             'contact_location' => ['nullable', 'string', 'max:150'],
             'additional_details' => ['nullable', 'string', 'max:2000'],
             'issue_type' => ['nullable', 'string', Rule::in($issueTypes)],
@@ -67,12 +63,29 @@ class StoreTicketRequest extends ApiFormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
+            if ($this->user()?->branch_id === null) {
+                $validator->errors()->add(
+                    'branch_id',
+                    'Your account has no branch assigned. Contact IT or HR before raising a ticket.',
+                );
+            }
+
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
 
             $categoryId = (int) $this->input('category_id');
             $category = TicketCategory::query()->active()->whereKey($categoryId)->first();
+
+            if ($category !== null && $category->children()->active()->exists()) {
+                $validator->errors()->add(
+                    'category_id',
+                    'Select a specific system under this category.',
+                );
+
+                return;
+            }
+
             $requiresItem = (bool) ($category?->requires_item_details);
 
             $issueType = $this->input('issue_type');
@@ -126,14 +139,12 @@ class StoreTicketRequest extends ApiFormRequest
             'preferred_contact_method.in' => 'Select a valid contact method.',
             'contact_phone.required' => 'Enter a phone number so IT can contact you.',
             'contact_phone.regex' => 'Enter a valid phone number.',
-            'branch_id.required' => 'Select a branch.',
-            'branch_id.exists' => 'The selected branch is not available.',
             'issue_type.in' => 'Select a valid issue type.',
             'item_type.in' => 'Select a valid item type.',
             'item_other.max' => 'Other details cannot exceed 200 characters.',
             'attachments.max' => 'Too many files were attached.',
             'attachments.*.file' => 'Each attachment must be a valid file.',
-            'attachments.*.max' => 'Each file must be 10 MB or smaller.',
+            'attachments.*.max' => 'Each file must be 15 MB or smaller.',
             'attachments.*.mimes' => 'This file type is not allowed.',
             'attachments.*.mimetypes' => 'The file contents do not match an allowed type.',
         ];
@@ -200,7 +211,7 @@ class StoreTicketRequest extends ApiFormRequest
             'description' => (string) ($validated['description'] ?? ''),
             'preferred_contact_method' => $validated['preferred_contact_method'] ?? null,
             'contact_phone' => (string) $validated['contact_phone'],
-            'branch_id' => (int) $validated['branch_id'],
+            'branch_id' => (int) $this->user()->branch_id,
             'contact_location' => $validated['contact_location'] ?? null,
             'additional_details' => $validated['additional_details'] ?? null,
             'issue_type' => $requiresItem ? ($validated['issue_type'] ?? null) : null,
