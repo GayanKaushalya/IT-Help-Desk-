@@ -69,4 +69,22 @@ class TicketCategory extends Model
     {
         return $query->orderBy('sort_order')->orderBy('name');
     }
+
+    /**
+     * Category filter ids: the selected row plus any active children
+     * (so "System" also matches CRM / Indra Home / FINAC & IMS / Suntec tickets).
+     *
+     * @return list<int>
+     */
+    public static function idsIncludingChildren(int $categoryId): array
+    {
+        $childIds = static::query()
+            ->where('parent_id', $categoryId)
+            ->where('is_active', true)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        return array_values(array_unique([(int) $categoryId, ...$childIds]));
+    }
 }

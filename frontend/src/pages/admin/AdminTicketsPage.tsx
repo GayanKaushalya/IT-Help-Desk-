@@ -20,12 +20,40 @@ export function AdminTicketsPage({ assignedOnly = false }: { assignedOnly?: bool
   const { data: lookups } = useLookups()
   const { data: agents } = useStaffAgents()
 
+  // Sidebar ticket-type links use ?category=<slug>; resolve it to the id the API filters on.
+  const categorySlug = params.get('category') ?? ''
+  const slugCategory = categorySlug
+    ? lookups?.categories.find((category) => category.slug === categorySlug)
+    : undefined
+  const categoryId = slugCategory ? String(slugCategory.id) : (params.get('category_id') ?? '')
+  const waitingForLookups = Boolean(categorySlug) && !lookups
+
+  const title = assignedOnly ? 'My Assigned Tickets' : (slugCategory?.name ?? 'Tickets')
+  const description = assignedOnly
+    ? 'Requests currently assigned to you.'
+    : slugCategory
+      ? `Organisation-wide service desk queue for ${slugCategory.name}.`
+      : 'Organisation-wide service desk queue.'
+
+  const categoryOptions = useMemo(() => {
+    const categories = lookups?.categories ?? []
+    return categories.map((category) => {
+      const parent = category.parent_id
+        ? categories.find((item) => item.id === category.parent_id)
+        : undefined
+      return {
+        value: String(category.id),
+        label: parent ? `${parent.name} › ${category.name}` : category.name,
+      }
+    })
+  }, [lookups?.categories])
+
   const filters = useMemo(
     () => ({
       search: params.get('search') ?? '',
       status_id: params.get('status_id') ?? '',
       priority_id: params.get('priority_id') ?? '',
-      category_id: params.get('category_id') ?? '',
+      category_id: categoryId,
       branch_id: params.get('branch_id') ?? '',
       assigned_to: params.get('assigned_to') ?? '',
       unassigned: params.get('unassigned') === '1',
@@ -34,10 +62,10 @@ export function AdminTicketsPage({ assignedOnly = false }: { assignedOnly?: bool
       page: Number(params.get('page') ?? '1') || 1,
       per_page: 15,
     }),
-    [params],
+    [params, categoryId],
   )
 
-  const queue = useStaffTicketQueue(filters, !assignedOnly)
+  const queue = useStaffTicketQueue(filters, !assignedOnly && !waitingForLookups)
   const mine = useStaffAssignedTickets(filters, assignedOnly)
   const query = assignedOnly ? mine : queue
 
@@ -54,6 +82,8 @@ export function AdminTicketsPage({ assignedOnly = false }: { assignedOnly?: bool
     }
     if (key === 'assigned_to') next.delete('unassigned')
     if (key === 'unassigned') next.delete('assigned_to')
+    // Picking a category by hand replaces the slug the sidebar link set.
+    if (key === 'category_id') next.delete('category')
     if (key !== 'page') next.delete('page')
     setParams(next)
   }
@@ -67,14 +97,7 @@ export function AdminTicketsPage({ assignedOnly = false }: { assignedOnly?: bool
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={assignedOnly ? 'My Assigned Tickets' : 'Tickets'}
-        description={
-          assignedOnly
-            ? 'Requests currently assigned to you.'
-            : 'Organisation-wide service desk queue.'
-        }
-      />
+      <PageHeader title={title} description={description} />
 
       <Card>
         <FilterToolbar className="xl:grid-cols-4 2xl:grid-cols-7">
@@ -123,7 +146,7 @@ export function AdminTicketsPage({ assignedOnly = false }: { assignedOnly?: bool
                 value={filters.category_id}
                 onChange={(value) => updateFilter('category_id', value)}
                 placeholder="All categories"
-                options={lookups?.categories.map((category) => ({ value: String(category.id), label: category.name })) ?? []}
+                options={categoryOptions}
               />
             )}
           </FilterField>
@@ -186,7 +209,7 @@ export function AdminTicketsPage({ assignedOnly = false }: { assignedOnly?: bool
 
         <AdminTicketTable
           rows={rows}
-          isLoading={query.isPending}
+          isLoading={query.isPending || waitingForLookups}
           errorMessage={errorMessage}
           onRetry={() => void query.refetch()}
           emptyTitle={assignedOnly ? 'No tickets assigned to you' : 'No tickets match these filters'}

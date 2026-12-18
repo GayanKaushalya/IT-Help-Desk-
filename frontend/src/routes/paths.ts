@@ -8,6 +8,7 @@ export const paths = {
   auth: {
     login: '/login',
     register: '/register',
+    forgotPassword: '/forgot-password',
   },
 
   /** Help desk chooser shown after sign-in for everyone except IT desk operators. */
@@ -29,12 +30,17 @@ export const paths = {
     tickets: '/admin/tickets',
     assigned: '/admin/tickets/assigned',
     ticketDetail: (id: number | string = ':id') => `/admin/tickets/${id}`,
+    /** Tickets queue pre-filtered to one category (by slug). */
+    category: (slug: string) => `/admin/tickets?category=${encodeURIComponent(slug)}`,
     users: '/admin/users',
     userDetail: (id: number | string = ':id') => `/admin/users/${id}`,
     branches: '/admin/branches',
     categories: '/admin/categories',
     reports: '/admin/reports',
     settings: '/admin/settings',
+    lifecycleSettings: '/admin/lifecycle-settings',
+    smsSettings: '/admin/sms-settings',
+    smsLogs: '/admin/sms-logs',
     auditLogs: '/admin/audit-logs',
   },
 
@@ -45,6 +51,9 @@ export const paths = {
     requests: '/hr/requests',
     track: '/hr/track',
     detail: (id: number | string = ':id') => `/hr/requests/${id}`,
+    meetings: '/hr/meetings',
+    meetingsSubmit: '/hr/meetings/create',
+    meetingDetail: (id: number | string = ':id') => `/hr/meetings/${id}`,
     profile: '/hr/profile',
     admin: {
       index: '/hr/admin',
@@ -55,6 +64,9 @@ export const paths = {
       reports: '/hr/admin/reports',
       auditLogs: '/hr/admin/audit-logs',
       sla: '/hr/admin/sla',
+      meetings: '/hr/admin/meetings',
+      meetingsAvailability: '/hr/admin/meetings/availability',
+      meetingDetail: (id: number | string = ':id') => `/hr/admin/meetings/${id}`,
       requestDetail: (id: number | string = ':id') => `/hr/admin/requests/${id}`,
     },
   },
@@ -79,6 +91,28 @@ export const paths = {
       reports: '/administration/admin/reports',
       settings: '/administration/admin/settings',
       requestDetail: (id: number | string = ':id') => `/administration/admin/requests/${id}`,
+    },
+  },
+
+  /**
+   * Separate protected reporting module (Whistleblower & Ethics). Not part of
+   * the IT, HR or Administration desks.
+   */
+  ethics: {
+    desks: '/desks',
+    index: '/ethics',
+    submit: '/ethics/submit',
+    myReports: '/ethics/my-reports',
+    myReportDetail: (id: number | string = ':id') => `/ethics/my-reports/${id}`,
+    /** Public pages: reachable without signing in. */
+    anonymous: '/ethics/anonymous',
+    followUp: '/ethics/anonymous/follow-up',
+    admin: {
+      index: '/ethics/admin',
+      cases: '/ethics/admin/cases',
+      caseDetail: (id: number | string = ':id') => `/ethics/admin/cases/${id}`,
+      access: '/ethics/admin/access',
+      auditLogs: '/ethics/admin/audit-logs',
     },
   },
 

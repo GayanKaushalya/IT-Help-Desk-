@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Ticket;
+use App\Models\TicketCategory;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -127,7 +128,10 @@ class TicketQueryService
         }
 
         if ($filters['category_id']) {
-            $query->where('category_id', $filters['category_id']);
+            $query->whereIn(
+                'category_id',
+                TicketCategory::idsIncludingChildren((int) $filters['category_id']),
+            );
         }
 
         if (filled($filters['date_from'])) {

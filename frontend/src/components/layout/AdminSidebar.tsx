@@ -29,6 +29,22 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
     }))
     .filter((section) => section.items.length > 0)
 
+  // Most specific match wins. Ticket-type links ("?category=slug") only highlight themselves.
+  const currentCategory = new URLSearchParams(location.search).get('category')
+  const allItems = sections.flatMap((section) => section.items)
+  const matches = allItems.filter((item) => {
+    const [itemPath, itemQuery = ''] = item.to.split('?')
+    const itemCategory = new URLSearchParams(itemQuery).get('category')
+
+    if (itemCategory) return location.pathname === itemPath && currentCategory === itemCategory
+    if (itemPath === paths.admin.tickets && currentCategory) return false
+    if (itemPath === paths.admin.assigned) return location.pathname === paths.admin.assigned
+    if (item.end || itemPath === paths.admin.index) return location.pathname === itemPath
+
+    return location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`)
+  })
+  const activeTo = matches.sort((a, b) => b.to.length - a.to.length)[0]?.to
+
   return (
     <>
       {isOpen && (
@@ -86,38 +102,30 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
                 {section.label}
               </p>
               <ul className="space-y-0.5">
-                {section.items.map((item) => (
-                  <li key={item.to}>
-                    <NavLink
-                      to={item.to}
-                      end={item.to === paths.admin.index || item.to === paths.admin.tickets}
-                      onClick={onClose}
-                      title={item.label}
-                      className={() => {
-                        const isActive =
-                          item.to === paths.admin.tickets
-                            ? location.pathname === paths.admin.tickets ||
-                              (location.pathname.startsWith(`${paths.admin.tickets}/`) &&
-                                location.pathname !== paths.admin.assigned)
-                            : item.to === paths.admin.index
-                              ? location.pathname === paths.admin.index
-                              : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+                {section.items.map((item) => {
+                  const isActive = item.to === activeTo
 
-                        return cn(
+                  return (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        onClick={onClose}
+                        title={item.label}
+                        className={cn(
                           'flex items-center gap-3 rounded-lg py-2 text-sm font-medium',
                           'transition-colors duration-150',
                           sidebarCollapsed ? sidebarPeek.item : 'px-3',
                           isActive
                             ? 'bg-primary-600 text-white shadow-sm'
                             : 'text-white/70 hover:bg-white/10 hover:text-white',
-                        )
-                      }}
-                    >
-                      <item.icon className="size-4.5 shrink-0" />
-                      <span className={cn('truncate', sidebarCollapsed && sidebarPeek.label)}>{item.label}</span>
-                    </NavLink>
-                  </li>
-                ))}
+                        )}
+                      >
+                        <item.icon className="size-4.5 shrink-0" />
+                        <span className={cn('truncate', sidebarCollapsed && sidebarPeek.label)}>{item.label}</span>
+                      </NavLink>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ))}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Ticket;
+use App\Models\TicketCategory;
 use App\Models\TicketStatus;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -136,10 +137,17 @@ class StaffTicketQueryService
             }
         }
 
-        foreach (['status_id', 'priority_id', 'category_id', 'branch_id'] as $column) {
+        foreach (['status_id', 'priority_id', 'branch_id'] as $column) {
             if (! empty($filters[$column])) {
                 $query->where($column, (int) $filters[$column]);
             }
+        }
+
+        if (! empty($filters['category_id'])) {
+            $query->whereIn(
+                'category_id',
+                TicketCategory::idsIncludingChildren((int) $filters['category_id']),
+            );
         }
 
         if (! empty($filters['assigned_to'])) {

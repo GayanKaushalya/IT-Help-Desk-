@@ -6,6 +6,7 @@ namespace Tests\Feature\Api\Staff;
 
 use App\Enums\RoleSlug;
 use App\Models\Ticket;
+use App\Models\TicketCategory;
 use App\Models\TicketPriority;
 use App\Models\TicketStatus;
 use App\Models\User;
@@ -148,6 +149,52 @@ class StaffTicketTest extends TestCase
             ->assertJsonValidationErrors(['assigned_to']);
     }
 
+    public function test_only_the_assigned_person_can_reassign_a_ticket(): void
+    {
+        Sanctum::actingAs($this->administrator);
+
+        $this->postJson('/api/v1/staff/tickets/'.$this->assignedTicket->id.'/assign', [
+            'assigned_to' => $this->administrator->id,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['assigned_to']);
+
+        $this->assertDatabaseHas('tickets', [
+            'id' => $this->assignedTicket->id,
+            'assigned_to' => $this->technician->id,
+        ]);
+
+        Sanctum::actingAs($this->technician);
+
+        $this->postJson('/api/v1/staff/tickets/'.$this->assignedTicket->id.'/assign', [
+            'assigned_to' => $this->administrator->id,
+            'note' => 'Handing off — out of capacity',
+        ])->assertOk()
+            ->assertJsonPath('data.assignee.id', $this->administrator->id)
+            ->assertJsonPath('data.assigned_to_team', false);
+    }
+
+    public function test_a_team_assigned_ticket_can_still_be_claimed_by_one_person(): void
+    {
+        Sanctum::actingAs($this->administrator);
+
+        app(\App\Services\TicketWorkflowService::class)
+            ->assignToAllStaff($this->openTicket, $this->administrator);
+
+        $this->openTicket->refresh()->load('assignments');
+        $this->assertTrue($this->openTicket->isAssignedToTeam());
+
+        $this->postJson('/api/v1/staff/tickets/'.$this->openTicket->id.'/assign', [
+            'assigned_to' => $this->technician->id,
+        ])->assertOk()
+            ->assertJsonPath('data.assignee.id', $this->technician->id)
+            ->assertJsonPath('data.assigned_to_team', false);
+
+        $this->postJson('/api/v1/staff/tickets/'.$this->openTicket->id.'/assign', [
+            'assigned_to' => $this->administrator->id,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['assigned_to']);
+    }
+
     public function test_status_changes_follow_the_workflow(): void
     {
         Sanctum::actingAs($this->technician);
@@ -178,9 +225,9 @@ class StaffTicketTest extends TestCase
             ->assertJsonPath('data.awaiting_verification', true)
             ->assertJsonPath('data.assignee.id', $this->technician->id);
 
-        $code = $response->json('data.verification_code');
-        $this->assertIsString($code);
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+        $this->assertNull($response->json('data.verification_code'));
+        $this->assertNotNull($response->json('data.verification_due_at'));
+        $this->assertSame('pending', $response->json('data.verification.status'));
     }
 
     public function test_assigned_status_claims_the_ticket_when_unassigned(): void
@@ -205,14 +252,14 @@ class StaffTicketTest extends TestCase
             ->assertJsonPath('data.resolution_summary', 'Replaced the VPN profile and confirmed the tunnel stays up.')
             ->assertJsonPath('data.awaiting_verification', true);
 
-        $code = $response->json('data.verification_code');
-        $this->assertIsString($code);
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+        $this->assertNull($response->json('data.verification_code'));
+        $this->assertNotNull($response->json('data.verification_due_at'));
 
         $show = $this->getJson('/api/v1/staff/tickets/'.$this->assignedTicket->id)->assertOk();
-        $this->assertSame($code, $show->json('data.verification_code'));
-        $this->assertSame($code, $show->json('data.verification.code'));
+        $this->assertNull($show->json('data.verification_code'));
+        $this->assertNull($show->json('data.verification.code'));
         $this->assertSame('pending', $show->json('data.verification.status'));
+        $this->assertNotNull($show->json('data.verification_due_at'));
     }
 
     public function test_staff_can_change_priority_when_authorised(): void
@@ -349,5 +396,24 @@ class StaffTicketTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.assignee.id', $this->technician->id)
             ->assertJsonPath('data.assigned_to_team', false);
+    }
+
+    public function test_filtering_by_system_parent_includes_child_system_tickets(): void
+    {
+        $system = TicketCategory::query()->where('slug', 'system')->firstOrFail();
+        $crm = TicketCategory::query()->where('slug', 'system-crm')->firstOrFail();
+
+        Ticket::factory()->forRequester($this->employee)->create([
+            'subject' => 'CRM password reset needed',
+            'category_id' => $crm->id,
+        ]);
+
+        Sanctum::actingAs($this->technician);
+
+        $response = $this->getJson('/api/v1/staff/tickets?category_id='.$system->id)->assertOk();
+
+        $subjects = collect($response->json('data'))->pluck('subject');
+        $this->assertTrue($subjects->contains('CRM password reset needed'));
+        $this->assertFalse($subjects->contains('Printer jam on the third floor'));
     }
 }
